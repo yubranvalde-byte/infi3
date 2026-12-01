@@ -1185,9 +1185,18 @@
     }
 
     /* Print styles */
+    #print-all-container { display: none; }
     @media print {
-      header, #sub-nav-bar, #side-nav-panel, #formula-panel, #fig-lightbox, .no-print, .zoom-hint { display: none !important; }
+      header, #sub-nav-bar, #side-nav-panel, #formula-panel, #formula-resizer, #fig-lightbox, #print-modal, .no-print, .zoom-hint { display: none !important; }
       #workspace-layout { display: block !important; }
+      body.print-custom-scope #workspace-layout { display: none !important; }
+      body.print-custom-scope #print-all-container {
+        display: block !important;
+        padding: 0 8px;
+        max-width: 100%;
+      }
+      .print-sec-block + .print-sec-block { page-break-before: always; break-before: page; }
+      .print-sec-title { break-after: avoid; page-break-after: avoid; }
       details.collapsible-box { display: block !important; }
       body { background: #FFFFFF !important; color: #000000 !important; }
     }
@@ -2891,31 +2900,37 @@
     // =========================================================================
     // 3-OPTION PRINT / PDF EXPORT (GOOGLE SITES SAFE)
     // =========================================================================
-    function buildPrintDocumentHtml(scope) {
-      let sectionsToPrint = [];
+    function getSectionsForPrintScope(scope) {
       if (scope === 'current') {
-        sectionsToPrint = COURSE_SECTIONS.filter(s => s.id === state.sectionId);
+        return COURSE_SECTIONS.filter(s => s.id === state.sectionId);
       } else if (scope === 'chapter') {
-        sectionsToPrint = COURSE_SECTIONS.filter(s => s.chapter === state.chapter);
-      } else {
-        sectionsToPrint = COURSE_SECTIONS;
+        return COURSE_SECTIONS.filter(s => s.chapter === state.chapter);
       }
+      return COURSE_SECTIONS;
+    }
 
+    function buildPrintSectionsFragment(scope) {
+      const sectionsToPrint = getSectionsForPrintScope(scope);
       const tempDiv = document.createElement('div');
       tempDiv.innerHTML = sectionsToPrint.map(s => `
-        <section style="margin-bottom:2.2rem; page-break-inside:avoid;">
-          <h1 style="color:#123059; border-bottom:2px solid #123059; padding-bottom:4px; font-size:1.5rem;">${s.fullTitle}</h1>
+        <section class="print-sec-block" style="margin-bottom:2rem;">
+          <h1 class="print-sec-title" style="color:#123059; border-bottom:2px solid #123059; padding-bottom:4px; margin-bottom:1rem; font-size:1.45rem; font-weight:800;">${s.fullTitle}</h1>
           ${s.html}
         </section>
       `).join('');
       tempDiv.querySelectorAll('details').forEach(d => d.setAttribute('open', 'open'));
+      tempDiv.querySelectorAll('.sop-branch-panel').forEach(p => p.classList.remove('hidden'));
       renderMathInElement(tempDiv);
+      return tempDiv.innerHTML;
+    }
 
+    function buildPrintDocumentHtml(scope) {
+      const bodyContent = buildPrintSectionsFragment(scope);
       const styles = Array.from(document.querySelectorAll('style')).map(s => s.innerHTML).join('\n');
       return `<!DOCTYPE html><html lang="he" dir="rtl"><head><meta charset="UTF-8"><title>אינפי 3 - הדפסה</title>
         <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css" />
-        <style>${styles} body{background:#fff;color:#111;padding:24px;max-width:900px;margin:0 auto;} .no-print,.zoom-hint{display:none!important;}</style>
-        </head><body>${tempDiv.innerHTML}</body></html>`;
+        <style>${styles} body{background:#fff;color:#111;padding:24px;max-width:900px;margin:0 auto;} .no-print,.zoom-hint{display:none!important;} .print-sec-block + .print-sec-block{page-break-before:always;break-before:page;}</style>
+        </head><body>${bodyContent}</body></html>`;
     }
 
     // =========================================================================
@@ -3071,9 +3086,29 @@
         return r ? r.value : 'current';
       }
       document.getElementById('btn-do-print-direct').addEventListener('click', () => {
+        const scope = getPrintScope();
         pModal.classList.add('hidden');
-        document.querySelectorAll('#section-mount details').forEach(d => d.open = true);
-        setTimeout(() => window.print(), 150);
+        if (scope === 'current') {
+          document.body.classList.remove('print-custom-scope');
+          document.querySelectorAll('#section-mount details').forEach(d => d.open = true);
+          document.querySelectorAll('#section-mount .sop-branch-panel').forEach(p => p.classList.remove('hidden'));
+          setTimeout(() => window.print(), 150);
+          return;
+        }
+        const printBox = document.getElementById('print-all-container');
+        if (printBox) {
+          printBox.innerHTML = buildPrintSectionsFragment(scope);
+          document.body.classList.add('print-custom-scope');
+          const cleanup = () => {
+            document.body.classList.remove('print-custom-scope');
+            printBox.innerHTML = '';
+            window.removeEventListener('afterprint', cleanup);
+          };
+          window.addEventListener('afterprint', cleanup);
+          setTimeout(() => window.print(), 220);
+        } else {
+          setTimeout(() => window.print(), 150);
+        }
       });
       document.getElementById('btn-do-print-blob').addEventListener('click', () => {
         const htmlStr = buildPrintDocumentHtml(getPrintScope());
@@ -3123,5 +3158,6 @@
       selectSection(COURSE_SECTIONS[0].id);
     });
   </script>
+  <div id="print-all-container" aria-hidden="true"></div>
 </body>
 </html>
